@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ISS Live Tracker</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:       #060b14;
+      --surface:  #0c1424;
+      --surface2: #101d30;
+      --border:   #1a3050;
+      --blue:     #38bdf8;
+      --purple:   #a78bfa;
+      --green:    #34d399;
+      --red:      #f87171;
+      --text:     #cdd9f0;
+      --muted:    #4a6a90;
+    }
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto auto 1fr auto;
+      overflow: hidden;
+    }
+
+    /* ── STARS BG ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        radial-gradient(1px 1px at 10% 20%, rgba(255,255,255,.5) 0%, transparent 100%),
+        radial-gradient(1px 1px at 30% 60%, rgba(255,255,255,.3) 0%, transparent 100%),
+        radial-gradient(1px 1px at 55% 15%, rgba(255,255,255,.4) 0%, transparent 100%),
+        radial-gradient(1px 1px at 75% 45%, rgba(255,255,255,.3) 0%, transparent 100%),
+        radial-gradient(1px 1px at 90% 80%, rgba(255,255,255,.5) 0%, transparent 100%),
+        radial-gradient(1px 1px at 18% 85%, rgba(255,255,255,.3) 0%, transparent 100%),
+        radial-gradient(1px 1px at 65% 70%, rgba(255,255,255,.4) 0%, transparent 100%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── HEADER ── */
+    header {
+      position: relative; z-index: 10;
+      background: linear-gradient(180deg, #08101e 0%, #0c1828 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 0 28px;
+      height: 68px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      box-shadow: 0 4px 40px rgba(56,189,248,.08);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+    }
+
+    .logo-icon {
+      width: 42px; height: 42px;
+      background: radial-gradient(circle at 40% 40%, #1e4a7a, #0a1a2e);
+      border: 1.5px solid #2a5a8a;
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.3rem;
+      box-shadow: 0 0 20px rgba(56,189,248,.25), inset 0 1px 0 rgba(255,255,255,.05);
+      animation: logoGlow 3s ease-in-out infinite;
+    }
+    @keyframes logoGlow {
+      0%,100% { box-shadow: 0 0 20px rgba(56,189,248,.25); }
+      50%      { box-shadow: 0 0 35px rgba(56,189,248,.55); }
+    }
+
+    .logo-text h1 {
+      font-family: 'Orbitron', sans-serif;
+      font-size: .9rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      background: linear-gradient(90deg, #38bdf8, #a78bfa);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .logo-text p {
+      font-size: .65rem;
+      color: var(--muted);
+      letter-spacing: .05em;
+      margin-top: 1px;
+    }
+
+    /* live badge */
+    .badge {
+      display: flex; align-items: center; gap: 6px;
+      border-radius: 20px; padding: 5px 12px;
+      font-size: .7rem; font-weight: 600; letter-spacing: .08em;
+    }
+    .badge-live {
+      background: rgba(248,113,113,.08);
+      border: 1px solid rgba(248,113,113,.3);
+      color: var(--red);
+      margin-left: auto;
+    }
+    .badge-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--red);
+      animation: blink 1.4s ease-in-out infinite;
+    }
+    @keyframes blink {
+      0%,100% { opacity:1; transform:scale(1); }
+      50%      { opacity:.3; transform:scale(.75); }
+    }
+
+    /* orbit counter */
+    .orbit-counter {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(167,139,250,.08);
+      border: 1px solid rgba(167,139,250,.25);
+      border-radius: 10px; padding: 6px 14px;
+    }
+    .orbit-counter span:first-child { font-size: .65rem; color: var(--muted); }
+    .orbit-counter span:last-child  { font-family:'Orbitron',sans-serif; font-size:.8rem; color:var(--purple); font-weight:600; }
+
+    /* ── STATS BAR ── */
+    .stats-bar {
+      position: relative; z-index: 10;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 1px;
+      background: var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .stat {
+      background: var(--surface);
+      padding: 12px 18px;
+      display: flex; flex-direction: column; gap: 4px;
+      transition: background .2s;
+    }
+    .stat:hover { background: var(--surface2); }
+
+    .stat-label {
+      font-size: .6rem; text-transform: uppercase;
+      letter-spacing: .12em; color: var(--muted);
+      display: flex; align-items: center; gap: 5px;
+    }
+    .stat-label svg { width:10px; height:10px; opacity:.7; }
+
+    .stat-value {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.05rem; font-weight: 600;
+      color: var(--blue);
+      letter-spacing: .04em;
+      transition: color .3s;
+    }
+    .stat-value.purple { color: var(--purple); }
+    .stat-value.green  { color: var(--green); }
+
+    .stat-value.pulse-update {
+      animation: valueFlash .4s ease;
+    }
+    @keyframes valueFlash {
+      0%   { color: #fff; }
+      100% { color: var(--blue); }
+    }
+
+    .stat-sub {
+      font-size: .62rem; color: var(--muted);
+    }
+
+    /* ── MAP ── */
+    #map {
+      position: relative; z-index: 1;
+      width: 100%; height: 100%;
+    }
+
+    /* Leaflet dark override */
+    .leaflet-container { background: #050c18 !important; }
+    .leaflet-control-zoom a {
+      background: #0c1a2e !important;
+      color: var(--blue) !important;
+      border-color: var(--border) !important;
+    }
+    .leaflet-control-zoom a:hover { background: #152540 !important; }
+    .leaflet-popup-content-wrapper {
+      background: #0c1828 !important;
+      border: 1px solid #1a3050 !important;
+      border-radius: 12px !important;
+      box-shadow: 0 8px 32px rgba(0,0,0,.6) !important;
+      color: var(--text) !important;
+    }
+    .leaflet-popup-tip { background: #0c1828 !important; }
+    .leaflet-popup-content { margin: 14px 18px !important; }
+
+    /* ISS marker */
+    .iss-marker {
+      width: 52px; height: 52px;
+      display: flex; align-items: center; justify-content: center;
+      position: relative;
+    }
+    .iss-ring {
+      position: absolute; inset: 0;
+      border-radius: 50%;
+      border: 2px solid rgba(56,189,248,.6);
+      animation: ripple 2s ease-out infinite;
+    }
+    .iss-ring:nth-child(2) { animation-delay: .7s; }
+    @keyframes ripple {
+      0%   { transform:scale(.6); opacity:1; }
+      100% { transform:scale(1.6); opacity:0; }
+    }
+    .iss-core {
+      position: relative; z-index: 2;
+      width: 34px; height: 34px;
+      background: radial-gradient(circle at 35% 35%, #1a4a7a, #081220);
+      border: 2px solid var(--blue);
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.1rem;
+      box-shadow: 0 0 20px rgba(56,189,248,.7);
+    }
+
+    /* ── POPUP CONTENT ── */
+    .popup-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: .75rem; font-weight: 700;
+      color: var(--blue); letter-spacing: .1em;
+      margin-bottom: 10px;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .popup-row {
+      display: flex; justify-content: space-between;
+      font-size: .72rem; margin-bottom: 5px;
+      gap: 16px;
+    }
+    .popup-row span:first-child { color: var(--muted); }
+    .popup-row span:last-child  { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+    .popup-divider {
+      height: 1px; background: var(--border); margin: 8px 0;
+    }
+
+    /* ── FOOTER ── */
+    footer {
+      position: relative; z-index: 10;
+      background: #070e1a;
+      border-top: 1px solid var(--border);
+      padding: 7px 24px;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 6px;
+      font-size: .65rem; color: var(--muted);
+    }
+    footer a { color: var(--blue); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    #update-status {
+      display: flex; align-items: center; gap: 6px;
+    }
+    #update-status .tick {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+    #update-status.error .tick { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+    /* ── PROGRESS BAR ── */
+    #progress-bar {
+      position: fixed; bottom: 0; left: 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--blue), var(--purple));
+      width: 0%;
+      z-index: 999;
+      transition: width .1s linear;
+      box-shadow: 0 0 8px var(--blue);
+    }
+
+    /* ── ERROR OVERLAY ── */
+    #error-toast {
+      display: none;
+      position: fixed; bottom: 40px; right: 24px;
+      background: #1a0c0c;
+      border: 1px solid rgba(248,113,113,.4);
+      border-radius: 12px;
+      padding: 12px 18px;
+      font-size: .75rem;
+      color: var(--red);
+      z-index: 9999;
+      max-width: 300px;
+      box-shadow: 0 8px 32px rgba(0,0,0,.5);
+      animation: slideIn .3s ease;
+    }
+    @keyframes slideIn {
+      from { transform: translateY(16px); opacity: 0; }
+      to   { transform: translateY(0);    opacity: 1; }
+    }
+
+    /* responsive */
+    @media (max-width: 900px) {
+      .stats-bar { grid-template-columns: repeat(3, 1fr); }
+      .orbit-counter { display: none; }
+    }
+    @media (max-width: 560px) {
+      .stats-bar { grid-template-columns: repeat(2, 1fr); }
+      header { padding: 0 16px; }
+      .logo-text p { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🛰️</div>
+      <div class="logo-text">
+        <h1>ISS LIVE TRACKER</h1>
+        <p>INTERNATIONAL SPACE STATION · REAL-TIME TELEMETRY</p>
+      </div>
+    </div>
+
+    <div class="orbit-counter">
+      <span>ORBITS / DAY</span>
+      <span>15.5</span>
+    </div>
+
+    <div class="badge badge-live">
+      <div class="badge-dot"></div>
+      LIVE
+    </div>
+  </header>
+
+  <!-- STATS BAR -->
+  <div class="stats-bar">
+    <div class="stat">
+      <div class="stat-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        LATITUDE
+      </div>
+      <div class="stat-value" id="stat-lat">—</div>
+      <div class="stat-sub" id="sub-lat">Waiting…</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="2" x2="12" y2="22"/></svg>
+        LONGITUDE
+      </div>
+      <div class="stat-value" id="stat-lon">—</div>
+      <div class="stat-sub" id="sub-lon">Waiting…</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0"/><polyline points="12 8 12 12 14 14"/></svg>
+        UTC TIME
+      </div>
+      <div class="stat-value" id="stat-time" style="font-size:.8rem">—</div>
+      <div class="stat-sub" id="sub-time">Unix timestamp</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        VELOCITY
+      </div>
+      <div class="stat-value purple">27,600</div>
+      <div class="stat-sub">km/h orbital speed</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        ALTITUDE
+      </div>
+      <div class="stat-value green">408</div>
+      <div class="stat-sub">km above Earth</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+        REFRESH
+      </div>
+      <div class="stat-value" id="stat-countdown" style="font-size:.85rem">5s</div>
+      <div class="stat-sub">next update</div>
+    </div>
+  </div>
+
+  <!-- MAP -->
+  <div id="map"></div>
+
+  <!-- FOOTER -->
+  <footer>
+    <span>
+      Data: <a href="https://api.wheretheiss.at/v1/satellites/25544" target="_blank" rel="noopener">wheretheiss.at API</a>
+      &nbsp;·&nbsp; Map: <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>
+      &nbsp;·&nbsp; Tiles: <a href="https://carto.com" target="_blank" rel="noopener">CARTO</a>
+    </span>
+    <div id="update-status">
+      <div class="tick"></div>
+      <span id="update-text">Connecting…</span>
+    </div>
+    <span>ISS NORAD ID: 25544 &nbsp;·&nbsp; Updates every 5s</span>
+  </footer>
+
+  <div id="progress-bar"></div>
+  <div id="error-toast">⚠️ ISS Apisine erişilemedi 5 saniye sonra tekrar denenecek...</div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+
+    /* ══════════════════════════════════════
+       MAP SETUP
+    ══════════════════════════════════════ */
+    const map = L.map('map', {
+      center: [20, 0],
+      zoom: 2,
+      minZoom: 1,
+      maxZoom: 10,
+      zoomControl: true,
+      attributionControl: true,
+      worldCopyJump: true
+    });
+
+    // CARTO Dark Matter tiles
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      subdomains: 'abcd',
+      maxZoom: 19
+    }).addTo(map);
+
+    // Equator & grid hints (subtle lines)
+    L.polyline([[-0.01, -180], [-0.01, 180]], { color:'rgba(255,255,255,.04)', weight:1, interactive:false }).addTo(map);
+    L.polyline([[0, -180], [0, 180]], { color:'rgba(255,255,255,.07)', weight:1, dashArray:'4 8', interactive:false }).addTo(map);
+
+    /* ══════════════════════════════════════
+       ISS MARKER
+    ══════════════════════════════════════ */
+    const issIcon = L.divIcon({
+      html: `<div class="iss-marker">
+               <div class="iss-ring"></div>
+               <div class="iss-ring"></div>
+               <div class="iss-core">🛰️</div>
+             </div>`,
+      className: '',
+      iconSize: [52, 52],
+      iconAnchor: [26, 26],
+      popupAnchor: [0, -32]
+    });
+
+    let issMarker   = null;
+    let trailLine   = null;
+    let shadowTrail = null;
+    const trail     = [];
+    const MAX_TRAIL = 60;
+
+    function buildPopup(d) {
+      const ns = d.latitude  >= 0 ? 'N' : 'S';
+      const ew = d.longitude >= 0 ? 'E' : 'W';
+      return `
+        <div class="popup-title">🛰️ &nbsp;ISS TELEMETRY</div>
+        <div class="popup-row"><span>Latitude</span><span>${Math.abs(d.latitude).toFixed(4)}° ${ns}</span></div>
+        <div class="popup-row"><span>Longitude</span><span>${Math.abs(d.longitude).toFixed(4)}° ${ew}</span></div>
+        <div class="popup-divider"></div>
+        <div class="popup-row"><span>Altitude</span><span>${d.altitude ? d.altitude.toFixed(1)+' km' : '~408 km'}</span></div>
+        <div class="popup-row"><span>Velocity</span><span>${d.velocity ? (d.velocity).toFixed(0)+' km/h' : '~27,600 km/h'}</span></div>
+        <div class="popup-divider"></div>
+        <div class="popup-row"><span>Visibility</span><span style="color:${d.visibility==='daylight'?'#fcd34d':'#a78bfa'}">${d.visibility ? d.visibility.toUpperCase() : '—'}</span></div>
+      `;
+    }
+
+    function updateMarker(lat, lon, data) {
+      const latlng = [lat, lon];
+
+      if (!issMarker) {
+        issMarker = L.marker(latlng, { icon: issIcon, zIndexOffset: 1000 })
+          .addTo(map)
+          .bindPopup(buildPopup(data), { maxWidth: 230 });
+      } else {
+        issMarker.setLatLng(latlng);
+        issMarker.setPopupContent(buildPopup(data));
+      }
+
+      // trail
+      trail.push(latlng);
+      if (trail.length > MAX_TRAIL) trail.shift();
+
+      // shadow (thicker, blurred feel)
+      if (!shadowTrail) {
+        shadowTrail = L.polyline(trail, {
+          color: 'rgba(56,189,248,.08)', weight: 8, interactive: false
+        }).addTo(map);
+      } else {
+        shadowTrail.setLatLngs(trail);
+      }
+
+      if (!trailLine) {
+        trailLine = L.polyline(trail, {
+          color: '#38bdf8', weight: 1.5, opacity: .55,
+          dashArray: '5 8', interactive: false
+        }).addTo(map);
+      } else {
+        trailLine.setLatLngs(trail);
+      }
+    }
+
+    /* ══════════════════════════════════════
+       FETCH  —  wheretheiss.at (HTTPS + CORS)
+    ══════════════════════════════════════ */
+    const API = 'https://api.wheretheiss.at/v1/satellites/25544';
+
+    let consecutiveErrors = 0;
+    let firstLoad = true;
+
+    async function fetchISS() {
+      try {
+        const res = await fetch(API, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const d = await res.json();
+
+        const lat = parseFloat(d.latitude);
+        const lon = parseFloat(d.longitude);
+        const ts  = new Date(d.timestamp * 1000);
+
+        // ── stat values ──
+        const ns = lat >= 0 ? 'N' : 'S';
+        const ew = lon >= 0 ? 'E' : 'W';
+
+        function flash(id) {
+          const el = document.getElementById(id);
+          el.classList.remove('pulse-update');
+          void el.offsetWidth; // reflow
+          el.classList.add('pulse-update');
+        }
+
+        document.getElementById('stat-lat').textContent  = `${Math.abs(lat).toFixed(4)}°`;
+        document.getElementById('sub-lat').textContent   = ns === 'N' ? 'North' : 'South';
+        document.getElementById('stat-lon').textContent  = `${Math.abs(lon).toFixed(4)}°`;
+        document.getElementById('sub-lon').textContent   = ew === 'E' ? 'East' : 'West';
+        document.getElementById('stat-time').textContent = ts.toISOString().replace('T',' ').slice(0,19);
+        document.getElementById('sub-time').textContent  = `Unix: ${d.timestamp}`;
+
+        flash('stat-lat'); flash('stat-lon'); flash('stat-time');
+
+        // altitude / velocity from API if available
+        if (d.altitude) {
+          document.querySelector('.stat:nth-child(5) .stat-value').textContent = d.altitude.toFixed(0);
+        }
+        if (d.velocity) {
+          document.querySelector('.stat:nth-child(4) .stat-value').textContent =
+            Math.round(d.velocity).toLocaleString();
+        }
+
+        updateMarker(lat, lon, d);
+
+        if (firstLoad) {
+          map.flyTo([lat, lon], 2.5, { animate: true, duration: 1.8 });
+          firstLoad = false;
+        }
+
+        // ── status ──
+        consecutiveErrors = 0;
+        document.getElementById('error-toast').style.display = 'none';
+        const us = document.getElementById('update-status');
+        us.classList.remove('error');
+        document.getElementById('update-text').textContent =
+          'Updated · ' + new Date().toLocaleTimeString();
+
+      } catch (err) {
+        consecutiveErrors++;
+        console.warn('[ISS] Fetch error:', err.message);
+        if (consecutiveErrors >= 2) {
+          document.getElementById('error-toast').style.display = 'block';
+          document.getElementById('update-status').classList.add('error');
+          document.getElementById('update-text').textContent = 'Connection error — retrying…';
+        }
+      }
+    }
+
+    /* ══════════════════════════════════════
+       COUNTDOWN PROGRESS BAR
+    ══════════════════════════════════════ */
+    const INTERVAL = 5000;
+    let lastFetch  = Date.now();
+
+    function tick() {
+      const elapsed  = Date.now() - lastFetch;
+      const pct      = Math.min((elapsed / INTERVAL) * 100, 100);
+      const remaining = Math.max(0, Math.ceil((INTERVAL - elapsed) / 1000));
+      document.getElementById('progress-bar').style.width = pct + '%';
+      document.getElementById('stat-countdown').textContent = remaining + 's';
+    }
+
+    setInterval(tick, 100);
+
+    setInterval(() => {
+      lastFetch = Date.now();
+      fetchISS();
+    }, INTERVAL);
+
+    fetchISS(); // initial
+
+  </script>
+</body>
+</html>
